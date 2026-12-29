@@ -371,7 +371,7 @@
         }
       } catch (e) { note = 'No pude cargar córners/remates/tarjetas.'; }
     }
-    // NBA: jugadores (últimos 8 box scores de ESPN + lesionados del partido). Momio estimado: escribe el de Draftea.
+    // NBA: jugadores (últimos 15 box scores de ESPN + lesionados del partido). Momio estimado: escribe el de Draftea.
     if (m.lg === 'nba' && window.RadarNBA && !m.ev.completed) {
       panel.innerHTML = '<div class="loading"><span class="spin"></span>Leyendo los últimos partidos de cada jugador…</div>';
       try {
@@ -387,10 +387,10 @@
               extra: `${pl.avg[l.stat].toFixed(1)} prom · ${Math.round(pl.min)} min · ${pl.gp}/${pl.of} jug.${duda ? ' · DUDA' : ''}${pl.missedLast ? ' · no jugó el último' : ''}` });
           }
         }
-        note += ` Jugadores: promedio de sus últimos ${window.RadarNBA.PCFG.GAMES} partidos (60% los últimos 5), solo con ${window.RadarNBA.PCFG.MIN_MIN}+ minutos y líneas de 60–85% (más arriba no pagan).${outs.length ? ' Fuera: ' + outs.join(', ') + '.' : ''}${dudas.length ? ' En duda: ' + dudas.join(', ') + '.' : ''}${pp.injuries ? '' : ' ESPN aún no publica lesionados: revisa antes de apostar.'} Modelo de jugadores sin backtest: máx. 1–2 por ticket (lección T4).`;
+        note += ` Jugadores: promedio de sus últimos ${window.RadarNBA.PCFG.GAMES} partidos (producción por minuto × minutos recientes), solo con ${window.RadarNBA.PCFG.MIN_MIN}+ minutos y líneas de 60–85% (más arriba no pagan).${outs.length ? ' Fuera: ' + outs.join(', ') + '.' : ''}${dudas.length ? ' En duda: ' + dudas.join(', ') + '.' : ''}${pp.injuries ? '' : ' ESPN aún no publica lesionados: revisa antes de apostar.'} Probado con 2,951 partidos: cuando dice 75%, pasa cerca de 75%. No incluye al rival ni bajas de compañeros: máx. 1–2 por ticket.`;
       } catch (e) { note += ' No pude cargar los jugadores.'; }
     }
-    // NFL: jugadores (últimos 6 box scores de ESPN + lesionados). Momio real si ESPN publica props; si no, estimado.
+    // NFL: jugadores (últimos 14 box scores de ESPN + lesionados). Momio real si ESPN publica props; si no, estimado.
     if (m.lg === 'nfl' && window.RadarNFL && !m.ev.completed) {
       panel.innerHTML = '<div class="loading"><span class="spin"></span>Leyendo los últimos partidos de cada jugador…</div>';
       try {
@@ -406,7 +406,7 @@
               extra: `${pl.avg[l.stat].toFixed(l.stat.endsWith('Yds') ? 0 : 1)} prom · ${pl.gp}/${pl.of} jug.${duda ? ' · DUDA' : ''}${pl.missedLast ? ' · no jugó el último' : ''}` });
           }
         }
-        note += ` Jugadores: promedio de sus últimos ${NF.PCFG.GAMES} partidos (60% los últimos 3) y líneas de 60–85%.${pp.realCount ? ` ${pp.realCount} momios reales de props de ESPN.` : ' ESPN no publicó momios de props: momio estimado, escribe el de Draftea.'}${outs.length ? ' Fuera: ' + outs.join(', ') + '.' : ''}${dudas.length ? ' En duda: ' + dudas.join(', ') + '.' : ''}${pp.injuries ? '' : ' ESPN aún no publica lesionados: revisa antes de apostar.'} Sin backtest: máx. 1–2 props por ticket y nada de yardas altas de TE (lección T4).`;
+        note += ` Jugadores: promedio de sus últimos ${NF.PCFG.GAMES} partidos (lo reciente pesa más) y líneas de 60–85%.${pp.realCount ? ` ${pp.realCount} momios reales de props de ESPN.` : ' ESPN no publicó momios de props: momio estimado, escribe el de Draftea.'}${outs.length ? ' Fuera: ' + outs.join(', ') + '.' : ''}${dudas.length ? ' En duda: ' + dudas.join(', ') + '.' : ''}${pp.injuries ? '' : ' ESPN aún no publica lesionados: revisa antes de apostar.'} Probado con 910 partidos (2024–2026). No incluye al rival: máx. 1–2 props por ticket.`;
       } catch (e) { note += ' No pude cargar los jugadores.'; }
     }
     // Últimos 5 enfrentamientos: contexto (y ya pesan 10% en los goles esperados).
@@ -510,7 +510,7 @@
       const sumTxt = [rv && rv.n ? `selecciones ${rv.hits}/${rv.n}` : '', rdN ? `lectura ${rdOk}/${rdN}` : ''].filter(Boolean).join(' · ');
       html += fold(`Ya jugados hoy <span class="m">${sumTxt}</span>`, ph);
     }
-    html += '<p class="note">Toca un partido para ver el análisis completo. NBA: 50% modelo de puntos por equipo (temporada + últimos 10) y 50% casa; modelo nuevo sin backtest. NFL: todas las casas que publica ESPN juntas; ganador, hándicap, totales y puntos por equipo con el marcador que implica la casa (si falta el ganador, sale del hándicap).</p>';
+    html += '<p class="note">Toca un partido para ver el análisis completo. NBA: la probabilidad sale de la línea de la casa sin margen (en 1,377 partidos fue más exacta que mezclarla con promedios); los promedios por equipo van como contexto. NFL: todas las casas que publica ESPN juntas; ganador, hándicap, totales y puntos por equipo con el marcador que implica la casa (si falta el ganador, sale del hándicap).</p>';
     $('dout').innerHTML = html;
     LAST = r; renderLadder();
     const lm = $('ladmin'); if (lm) lm.addEventListener('change', () => { LADMIN = +lm.value; renderLadder(); });

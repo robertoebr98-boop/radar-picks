@@ -1,14 +1,15 @@
 // NBA v1: puntos por equipo (temporada + últimos 10), racha y proyección de marcador.
 // Proyección: puntos de A = promedio de (lo que mete A, lo que recibe B) ± ventaja de local.
-// Se mezcla 50/50 con la casa (margen = −spread, total = línea) y las probabilidades salen de una normal.
-// Sin backtest todavía (primera prueba 24-nov-2026): tratar como guía, no como modelo validado.
+// Si hay línea de la casa manda la casa (margen = −spread, total = línea) y las probabilidades salen de una normal.
+// Backtest 29-dic-2026 (1,377 partidos con momio de cierre, backtest/RESULTADOS.md): mezclar los promedios con la
+// casa EMPEORA el ganador, el hándicap y el total; la proyección propia solo se usa si no hay línea, y como contexto.
 (function (root) {
   const CFG = {
     HCA: 2.4,          // ventaja de local en puntos (NBA reciente ≈ 2–2.5)
     W_LAST10: 0.5,     // peso de los últimos 10 vs toda la temporada
-    SD_MARGIN: 13,     // desviación del margen final
-    SD_TOTAL: 19,      // desviación del total de puntos
-    W_MARKET: 0.5,     // mezcla con la casa
+    SD_MARGIN: 14,     // desviación real del margen vs la línea de cierre (14.1 en 1,461 partidos)
+    SD_TOTAL: 18.2,    // desviación real del total vs la línea de cierre (1,461 partidos)
+    W_MARKET: 1,       // peso de la casa cuando hay línea (el peso óptimo del modelo salió ≈ 0)
     MIN_GAMES: 5,
     MAX_SPREAD: 9.5,   // lección T1: spreads de -10 o más fallan por 1-2 puntos; no se sugieren
   };
@@ -59,12 +60,13 @@
 
   // ---------- Jugadores: puntos, rebotes, asistencias y triples (líneas alternas "X+") ----------
   // Fuente: box score de ESPN de los últimos partidos de cada equipo + lista de lesionados del partido.
-  // Probabilidad: binomial negativa con la media reciente (60% últimos 5 + 40% resto) y dispersión por estadística.
+  // Esperado = (producción por minuto, vida media 25 partidos) × (minutos recientes, vida media 5 partidos).
+  // Probabilidad: binomial negativa. Ajustado con 2024-25 y 2025-26 y probado aparte en 2026-27 (backtest/nba-props-backtest.js).
   // Lección de T4: las líneas altas de una sola figura tumban tickets → solo se muestran líneas con ≥ 60%.
   const PCFG = {
-    GAMES: 8, MIN_MIN: 20, MIN_GP: 3, MIN_P: 0.60, MAX_P: 0.85, // arriba de 85% el momio queda ≤ 1.08: no paga nada
-    // varianza / media (NBA, aproximado de la literatura de props; sin backtest propio todavía)
-    DISP: { pts: 2.2, reb: 1.6, ast: 1.7, tpm: 1.4 },
+    GAMES: 15, MIN_MIN: 20, MIN_GP: 5, HL_RATE: 25, HL_MIN: 5, MIN_P: 0.60, MAX_P: 0.85, // arriba de 85% el momio queda ≤ 1.08: no paga nada
+    // varianza / media medida en el backtest (antes puntos 2.2: decía 75% y pasaba 70%)
+    DISP: { pts: 3.2, reb: 1.4, ast: 1.3, tpm: 1.25 },
     LINES: { pts: [5, 10, 15, 20, 25, 30, 35], reb: [2, 4, 6, 8, 10, 12], ast: [2, 4, 6, 8, 10], tpm: [1, 2, 3, 4, 5] },
     LABEL: { pts: 'puntos', reb: 'rebotes', ast: 'asistencias', tpm: 'triples' },
   };
@@ -85,6 +87,18 @@
       for (let i = 0; i < k; i++) cdf += Math.exp(lgam(i + r) - lgam(r) - lgam(i + 1) + r * Math.log(q) + i * Math.log(1 - q));
     }
     return Math.max(0, Math.min(1, 1 - cdf));
+  }
+
+  // Promedio con peso a lo reciente: cada hl partidos atrás, el partido pesa la mitad. rows: más reciente al final.
+  function decayAvg(rows, k, hl) {
+    let w = 0, x = 0;
+    for (let i = rows.length - 1, j = 0; i >= 0; i--, j++) { const q = Math.pow(0.5, j / hl); w += q; x += q * (isFinite(rows[i][k]) ? rows[i][k] : 0); }
+    return w ? x / w : 0;
+  }
+  // Esperado de una estadística: tasa por minuto × minutos que está jugando.
+  function expStat(rows, k) {
+    const m = decayAvg(rows, 'min', PCFG.HL_RATE);
+    return m > 0 ? decayAvg(rows, k, PCFG.HL_RATE) / m * decayAvg(rows, 'min', PCFG.HL_MIN) : 0;
   }
 
   // Box score de ESPN → [{ id, name, team, min, pts, reb, ast, tpm, dnp }]
@@ -133,20 +147,12 @@
     const lastGame = games.length - 1, out = [];
     for (const p of by.values()) {
       if (p.gp < PCFG.MIN_GP) continue;
-      const avg = k => p.rows.reduce((s, r) => s + (isFinite(r[k]) ? r[k] : 0), 0) / p.rows.length;
-      const min = avg('min'); if (min < PCFG.MIN_MIN) continue;
+      const l8 = p.rows.slice(-8), min = l8.reduce((s, r) => s + r.min, 0) / l8.length; if (min < PCFG.MIN_MIN) continue;
       const st = injuries.get(p.id) || injuries.get(p.name) || '';
       const out_ = /^out$/i.test(st);
-      const recent = p.rows.slice(-5), older = p.rows.slice(0, -5);
-      const mean = k => {
-        const a = recent.reduce((s, r) => s + (r[k] || 0), 0) / recent.length;
-        if (!older.length) return a;
-        const b = older.reduce((s, r) => s + (r[k] || 0), 0) / older.length;
-        return 0.6 * a + 0.4 * b;
-      };
       const pl = { id: p.id, name: p.name, gp: p.gp, of: games.length, min, status: st, out: out_, missedLast: p.last < lastGame, avg: {}, legs: [] };
       for (const k of ['pts', 'reb', 'ast', 'tpm']) {
-        const mu = mean(k); pl.avg[k] = mu;
+        const mu = expStat(p.rows, k); pl.avg[k] = mu;
         if (out_) continue;
         for (const line of PCFG.LINES[k]) {
           const pr = pAtLeast(mu, line, PCFG.DISP[k]);
@@ -172,7 +178,7 @@
     return { home: playerLines(bh, ev.homeId, inj), away: playerLines(ba, ev.awayId, inj), injuries: inj.size };
   }
 
-  const api = { CFG, PCFG, phi, teamStats, project, pHomeBy, pOver, pAtLeast, parseBox, parseInjuries, playerLines, playerProps };
+  const api = { CFG, PCFG, phi, teamStats, project, pHomeBy, pOver, pAtLeast, decayAvg, expStat, parseBox, parseInjuries, playerLines, playerProps };
   root.RadarNBA = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

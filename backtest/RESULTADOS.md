@@ -157,3 +157,75 @@ Tras perder T12/T14 se probaron 9 variantes (`exp_props`, 3 temporadas × 5 liga
 
 Conclusión: el modelo ya usaba promedios por equipo; el problema era que 5 semanas son ~5 partidos por equipo (ruido) y los picks salían 4–5 puntos confiados de más.
 Separar local/visita o dar dispersión por liga no ayuda (el estilo de cada liga ya entra por su promedio).
+
+## Contra el momio de cierre, los tres deportes — 29-dic-2026
+
+Primera prueba con momios reales: ESPN guarda el cierre de DraftKings de cada partido desde ~enero de 2026. Todo se predijo solo con partidos anteriores.
+Repetir: `espn-descargar.js`, luego `us-backtest.js` (NBA/NFL) y `futbol-casa-backtest.js`. Los tres usan el código de la página.
+
+### 1. Quién gana, hándicap y totales: manda la línea de la casa
+
+Fútbol (3,000 partidos, 11 ligas). Menos es mejor:
+
+| Peso de la casa | 1X2 | Más de 1.5 | Más de 2.5 | Menos de 3.5 | Ambos anotan |
+|---|---|---|---|---|---|
+| 0% (solo modelo) | 0.6004 | 0.1704 | 0.2462 | 0.2114 | 0.2448 |
+| 50% (antes) | 0.5892 | 0.1685 | 0.2428 | 0.2087 | 0.2433 |
+| **90% (ahora)** | 0.5852 | 0.1677 | 0.2417 | 0.2076 | 0.2423 |
+| 100% | 0.5848 | 0.1676 | 0.2416 | 0.2076 | 0.2423 |
+
+Mismo orden en Europa, en Liga MX + J1 + Dimayor, antes y después de agosto de 2026.
+La fila de 50% ya incluye las mejoras de abajo (línea de goles real, ambos anotan sin encoger).
+
+NBA (1,377 partidos), Brier del ganador: solo promedios 0.2165 · 50/50 (antes) 0.2038 · casa sin margen 0.2005.
+Se probó un modelo mejor (fuerza ajustada por rival, quién jugó de verdad, back-to-back): tampoco agrega nada al cierre. Peso óptimo en el margen: +0.14 ± 0.15 (2025-26) y −0.40 ± 0.24 (2026-27).
+Hándicap y total alternos del 80%+ con la mezcla anterior: dijo 83.1 → pasó 77.3 y dijo 81.9 → pasó 77.2.
+La muestra es de cierres; contra la línea de apertura el modelo ajustado sí ayudó en 2025-26 (peso +0.59 ± 0.13) pero no se repitió en 2026-27 (+0.07 ± 0.19) y usaba quién jugó, dato que a esa hora no se sabe.
+
+**Apuestas "con valor" del modelo anterior** (1X2, prob. ≥ 40%, EV ≥ 5% al cierre): 365 casos, −12.7% ± 5.9. Con solo tabla y forma: 966 casos, −7.6% ± 3.8.
+Cuando el modelo y la casa no coinciden, casi siempre se equivoca el modelo. El valor sale de que Draftea o Novibet paguen más que el precio justo del mercado.
+
+### 2. Desviaciones reales (resultado − línea de cierre)
+
+| | Margen | Total | Puntos de un equipo | Antes |
+|---|---|---|---|---|
+| NBA (1,461) | 14.1 | 18.2 | 11.5 | 13 / 19 |
+| NFL (359) | 12.1 | 13.2 | 9.0 | 13.5 / 13.5 / 9.5 |
+
+NBA 1ª mitad: total ≈ 50.3% de la línea, desviación 11.9; margen ≈ 0.60 × la línea, desviación 11.0.
+
+### 3. Jugadores: aquí sí mandan los promedios
+
+Ajustado con temporadas anteriores y medido aparte en 2026-27 (NBA) y 2026 (NFL), con las selecciones que muestra la página:
+
+| Selecciones de "70–80%" | Antes: dijo → pasó | Ahora: dijo → pasó |
+|---|---|---|
+| NBA puntos | 75.1 → 69.7 | 75.2 → 74.6 |
+| NBA rebotes | 75.1 → 77.8 | 75.2 → 76.2 |
+| NBA asistencias | 75.0 → 78.2 | 74.8 → 74.9 |
+| NBA triples | 75.0 → 74.7 | 74.9 → 72.6 |
+| NFL yardas por recepción | 74.6 → 59.7 | 74.1 → 75.0 |
+| NFL yardas por tierra | 74.8 → 62.4 | 74.2 → 73.7 |
+| NFL yardas de pase | 74.9 → 67.6 | 74.5 → 71.4 |
+| NFL recepciones | 75.1 → 69.1 | 74.9 → 73.5 |
+| NFL pases completos | 75.3 → 65.6 | 74.8 → 71.3 |
+| NFL TD de pase | 76.1 → 72.4 | 75.1 → 66.2 (71 casos) |
+
+- NBA: producción por minuto (vida media 25 partidos) × minutos recientes (vida media 5), últimos 15 juegos del equipo.
+- NFL: últimos 14 juegos, vida media 8; las yardas son asimétricas. TD en cualquier momento: mitad promedio, mitad base; casi nunca llega a 60%.
+- Siguen flojos: TD de pase y yardas de pase (dicen 3–9 puntos de más) y triples (2). Falta: rival, bajas de compañeros. No se midió contra momios de jugadores (ESPN no los guarda).
+
+### 4. Córners y tarjetas por equipo
+
+| Brier | 5 grandes | Liga MX | Holanda, Portugal, Dimayor |
+|---|---|---|---|
+| Córners antes (K 3, disp. 1.6) | 0.2306 | 0.2230 | 0.2295 |
+| Córners K 15, disp. 1.3 | 0.2300 | 0.2206 | 0.2275 |
+| Tarjetas antes (liga × faltas) | 0.2186 | 0.2095 | 0.1811 |
+| Tarjetas por equipo (K 8–15, disp. 1.3) | 0.2181 | 0.2078 | 0.1810–0.1812 |
+
+Mejora chica: se elige y se mide en los mismos partidos. Córners queda con dispersión 1.4 (intermedia). El promedio de la liga pesa como 15 partidos porque los córners de un equipo varían mucho.
+
+### 5. Sin momios
+
+Con solo tabla y forma, decía 84.2 → pasaba 79.0. Se acercan los goles esperados al promedio (exponente 0.7; 0.85 si hay ajuste por rival): 83.6 → ~81.6.

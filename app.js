@@ -211,6 +211,8 @@
       if (c.cons.over25) { market.over25 = 1 / c.cons.over25; market.under25 = 1 / (1 - c.cons.over25); }
       else if (o['O2.5'] && o['U2.5']) { market.over25 = o['O2.5']; market.under25 = o['U2.5']; }
     }
+    // Si la casa publica otra línea de goles (3.5 o 1.5), también cuenta.
+    if (market && !market.over25) for (const L of [3.5, 1.5]) if (o['O' + L] && o['U' + L]) { market.line = L; market.over = o['O' + L]; market.under = o['U' + L]; break; }
     const res = M.analyze(inp, market, { home: c.home.short || c.home.name, away: c.away.short || c.away.name });
     return { inp, res, l5h, l5a };
   }

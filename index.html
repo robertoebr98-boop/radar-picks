@@ -365,7 +365,7 @@ td.addc{width:34px;padding-left:6px}
     <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="var(--accent)"/><circle cx="16" cy="16" r="8" fill="none" stroke="var(--on-accent)" stroke-width="2.5"/><circle cx="16" cy="16" r="2.5" fill="var(--on-accent)"/></svg>
     Radar de picks
   </h1>
-    <div class="fresh"><span class="live" aria-hidden="true"></span><span id="upd">Cargando datos…</span> <span class="m" id="ver" title="Versión de la página">· v21-nov-zl</span>
+    <div class="fresh"><span class="live" aria-hidden="true"></span><span id="upd">Cargando datos…</span> <span class="m" id="ver" title="Versión de la página">· v29-dic-a</span>
       <button class="btn sm" id="refresh">Actualizar</button>
       <button class="icon" id="theme" aria-label="Cambiar tema claro u oscuro">☀︎</button></div>
   </div>
@@ -476,7 +476,7 @@ td.addc{width:34px;padding-left:6px}
         <li><b>Fuerza ajustada por rival, con remates a puerta.</b> 25% tabla y 75% partido por partido: cada resultado se ajusta por la calidad del rival, los recientes pesan más y los remates a puerta (de ESPN) pesan 80% porque predicen mejor que los goles. Probado con 7,994 partidos: cuando dice 70–80%, pasa 74.6% de las veces.</li>
         <li><b>Forma.</b> Ya va dentro del peso a partidos recientes; sumarla aparte empeoraba el backtest.</li>
         <li><b>Dixon-Coles.</b> Corrige los marcadores bajos (0-0, 1-0, 1-1) que Poisson subestima.</li>
-        <li><b>La casa pesa la mitad.</b> Si hay momios, la probabilidad final es 50% modelo + 50% casa sin margen. Con la key de The Odds API usa el consenso de varias casas.</li>
+        <li><b>La casa pesa 90%.</b> Si hay momios, la probabilidad final es 90% casa sin margen + 10% modelo: así falló menos en 3,000 partidos. Una apuesta tiene valor cuando Draftea paga más que ese precio justo. Con la key de The Odds API usa el consenso de varias casas.</li>
         <li><b>Filtros.</b> Doblete: prob ≥ 70% en el peor caso y momio ≥ 1.30. Valor: prob × momio ≥ 1.05. 45–55% es volado.</li>
       </ol>
       <details>
@@ -521,21 +521,21 @@ td.addc{width:34px;padding-left:6px}
   <p class="foot">Datos públicos de ESPN. Modelo propio, sin costo. Apuesta con responsabilidad.</p>
 </div>
 <button class="slipbar hidden" id="slipbar" aria-label="Ver ticket"></button>
-<script src="model.js?v=20261125nf"></script>
-<script src="context.js?v=20261125nf"></script>
-<script src="data.js?v=20261125nf"></script>
-<script src="app.js?v=20261125nf"></script>
-<script src="nba.js?v=20261125nf"></script>
-<script src="nfl.js?v=20261125nf"></script>
-<script src="day.js?v=20261125nf"></script>
-<script src="props.js?v=20261125nf"></script>
-<script src="reading.js?v=20261125nf"></script>
-<script src="inplay.js?v=20261125nf"></script>
-<script src="dayui.js?v=20261125nf"></script>
-<script src="optimize.js?v=20261125nf"></script>
-<script src="slip.js?v=20261125nf"></script>
-<script src="money.js?v=20261125nf"></script>
-<script src="live.js?v=20261125nf"></script>
-<script src="saved.js?v=20261125nf"></script>
+<script src="model.js?v=20261229ex"></script>
+<script src="context.js?v=20261229ex"></script>
+<script src="data.js?v=20261229ex"></script>
+<script src="app.js?v=20261229ex"></script>
+<script src="nba.js?v=20261229ex"></script>
+<script src="nfl.js?v=20261229ex"></script>
+<script src="day.js?v=20261229ex"></script>
+<script src="props.js?v=20261229ex"></script>
+<script src="reading.js?v=20261229ex"></script>
+<script src="inplay.js?v=20261229ex"></script>
+<script src="dayui.js?v=20261229ex"></script>
+<script src="optimize.js?v=20261229ex"></script>
+<script src="slip.js?v=20261229ex"></script>
+<script src="money.js?v=20261229ex"></script>
+<script src="live.js?v=20261229ex"></script>
+<script src="saved.js?v=20261229ex"></script>
 </body>
 </html>
