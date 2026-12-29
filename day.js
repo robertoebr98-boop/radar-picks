@@ -27,6 +27,12 @@
     return r;
   }
 
+  // Total de la casa cuando la línea no es 2.5 (en partidos de muchos o pocos goles).
+  function totalOf(o) {
+    const t = o && o.total, d = v => M.americanToDecimal(v);
+    return t && t.line && d(t.over) && d(t.under) ? { line: +t.line, over: d(t.over), under: d(t.under) } : {};
+  }
+
   function formArr(str) { return String(str || '').toUpperCase().replace(/[^WDL]/g, '').split('').slice(-5); }
 
   // Analiza un partido de fútbol solo con tabla + forma + momios del calendario (2 llamadas por liga).
@@ -43,7 +49,7 @@
     };
     const h2hS = h2hGames && h2hGames.length ? M.h2hSummary(h2hGames, ev.homeId) : null;
     if (h2hS) inp.h2h = { n: h2hS.n, gH: h2hS.gH, gA: h2hS.gA };
-    let market = odds['1'] && odds['X'] && odds['2'] ? { odds1: odds['1'], oddsX: odds['X'], odds2: odds['2'], over25: odds['O2.5'], under25: odds['U2.5'] } : null;
+    let market = odds['1'] && odds['X'] && odds['2'] ? { odds1: odds['1'], oddsX: odds['X'], odds2: odds['2'], over25: odds['O2.5'], under25: odds['U2.5'], ...totalOf(ev.odds) } : null;
     if (cons) {
       market = { odds1: 1 / cons.probs[0], oddsX: 1 / cons.probs[1], odds2: 1 / cons.probs[2] };
       if (cons.over25) { market.over25 = 1 / cons.over25; market.under25 = 1 / (1 - cons.over25); }
@@ -84,7 +90,7 @@
     });
   }
 
-  // NBA / NFL: probabilidad de la casa sin margen. NBA además: modelo de puntos por equipo (nba.js), mezclado 50/50.
+  // NBA / NFL: probabilidad de la casa sin margen. NBA además: promedios de puntos por equipo (nba.js) como contexto.
   const NB = root.RadarNBA || (typeof require !== 'undefined' ? require('./nba.js') : null);
   // Hándicap del local: primero "details" ("BOS -10.5", sin ambigüedad), si no, el campo spread.
   function homeSpread(ev) {
@@ -122,7 +128,7 @@
         const p = favHome ? NB.pHomeBy(pr, line) : 1 - NB.pHomeBy(pr, -line);
         legs.push(mk(favHome ? 'S1' : 'S2', `${favHome ? H : A} -${line}`, p, null, favHome ? (h, a) => h - a > line : (h, a) => a - h > line, 'Hándicap'));
       }
-      // Totales alternos: línea de la casa ± 6.5 (≈ 63%) y ± 10.5 (≈ 71%).
+      // Totales alternos: línea de la casa ± 6.5 (≈ 64%) y ± 10.5 (≈ 72%).
       if (tot) for (const d of [6.5, 10.5]) {
         const lo = tot - d, hi = tot + d;
         legs.push(mk('O' + lo, `Más de ${lo} puntos`, NB.pOver(pr, lo), null, (h, a) => h + a > lo, 'Puntos'));

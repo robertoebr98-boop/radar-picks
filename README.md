@@ -1,11 +1,11 @@
 # Radar de picks
 
-Escribe el partido ("Tigres vs América") y la página trae tabla, forma de los últimos 5, partidos entre ellos, goleadores y momios de referencia. Calcula probabilidades con Poisson + Dixon-Coles, mezcla 50/50 con la casa sin margen y marca picks de **doblete** (≥70% en el peor caso, momio ≥1.30) y de **valor** (prob × momio ≥ 1.05).
+Escribe el partido ("Tigres vs América") y la página trae tabla, forma de los últimos 5, partidos entre ellos, goleadores y momios de referencia. Calcula probabilidades con Poisson + Dixon-Coles, mezcla con la casa sin margen (la casa pesa 90%) y marca picks de **doblete** (≥70% en el peor caso, momio ≥1.30) y de **valor** (prob × momio ≥ 1.05).
 
 **Costo: $0.** Datos públicos de ESPN (sin API key), modelo propio en JavaScript (sin IA), hosting gratis en Vercel.
 
 ## Pronóstico del día
-Elige fecha y liga (o todas): analiza cada partido con tabla + forma + momios de ESPN, da el ganador probable y arma un ticket sugerido (una selección por partido, prob ≥ 62%, momio ≥ 1.30, sin volados, máx 10). NBA: modelo de puntos por equipo + casa. NFL: junta todas las casas que publica ESPN (scoreboard, pickcenter y API core); si falta el ganador lo saca del hándicap; agrega hándicap principal y alternos, totales (±6.5 y ±10.5), puntos por equipo y props de jugadores (yardas de pase/carrera/recepción, recepciones, pases completos, TD) con últimos 6 box scores. Momio real de props si ESPN lo publica (`propBets`), si no, estimado.
+Elige fecha y liga (o todas): analiza cada partido con tabla + forma + momios de ESPN, da el ganador probable y arma un ticket sugerido (una selección por partido, prob ≥ 62%, momio ≥ 1.30, sin volados, máx 10). NBA: línea de la casa sin margen, promedios por equipo como contexto y props de jugadores. NFL: junta todas las casas que publica ESPN (scoreboard, pickcenter y API core); si falta el ganador lo saca del hándicap; agrega hándicap principal y alternos, totales alternos, puntos por equipo y props de jugadores (yardas de pase/carrera/recepción, recepciones, pases completos, TD) con últimos 14 box scores. Momio real de props si ESPN lo publica (`propBets`), si no, estimado.
 
 ## Más fuentes (gratis)
 - **Remates a puerta** por partido: calendario de ESPN (automático).
@@ -43,4 +43,4 @@ npm run dev       # http://localhost:3000  (o /?demo=1)
 - ESPN no publica lesiones de fútbol: marca las bajas a mano en la página.
 - Sin xG público gratis: el modelo usa goles reales.
 - La API de ESPN no es oficial; si cambia, hay que ajustar `data.js`.
-- NBA: modelo v1 de puntos por equipo (nba.js) sin backtest; NFL solo con momios de la casa.
+- Props de jugadores (NBA/NFL): no incluyen al rival ni las bajas de compañeros, y no se han medido contra momios de props.

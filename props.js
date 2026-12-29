@@ -6,12 +6,13 @@
 
   // Varianza / media dentro de un partido, calibrada con backtest/props-backtest.js (3,800 partidos, 2023-2025).
   // 21-nov: con la ventana de temporada, córners 1.6 y tarjetas 1.3 dan mejor Brier (backtest/props-backtest.js, 3 temporadas).
-  const DISP = { corners: 1.6, shots: 1.3, sot: 1.2, cards: 1.3 };
+  // 29-dic (11 ligas, 24,000 predicciones): córners 1.4 con equipos más cerca del promedio de su liga (K 15) y tarjetas por equipo.
+  const DISP = { corners: 1.4, shots: 1.3, sot: 1.2, cards: 1.3 };
   // Ventana de historia por equipo: ~la temporada (antes 35 días; 5 semanas = pocos partidos por equipo → picks 4–5 pts confiados de más).
   const HIST_DAYS = 120;
   // Tarjetas promedio por partido (amarillas + rojas). ESPN no da tarjetas por partido en el calendario.
   const CARDS_AVG = { 'eng.1': 4.3, 'esp.1': 4.8, 'ita.1': 4.3, 'ger.1': 4.2, 'fra.1': 4.0, 'mex.1': 4.8, 'ned.1': 3.9, 'por.1': 4.9 };
-  const HOME = 1.06, AWAY = 0.94, K = 3;
+  const HOME = 1.06, AWAY = 0.94, K = 3, K_CORNERS = 15, K_CARDS = 10;
   const PROP_MARGIN = 1.08; // las casas cobran más margen en córners/tarjetas
 
   // P(X > line) con binomial negativa de media m y varianza m*disp (si disp ≤ 1, Poisson).
@@ -32,12 +33,15 @@
   // Promedios por equipo (a favor / en contra) a partir de partidos terminados con estadísticas.
   function teamAverages(events) {
     const T = new Map(), L = { n: 0, corners: 0, shots: 0, sot: 0, fouls: 0, cards: 0, cardsN: 0 };
-    const g = id => { if (!T.has(id)) T.set(id, { n: 0, cF: 0, cA: 0, sF: 0, sA: 0, tF: 0, tA: 0, fF: 0, fA: 0 }); return T.get(id); };
+    const g = id => { if (!T.has(id)) T.set(id, { n: 0, cF: 0, cA: 0, sF: 0, sA: 0, tF: 0, tA: 0, fF: 0, fA: 0, kF: 0, kA: 0, kN: 0 }); return T.get(id); };
     for (const e of events) {
       const h = e.stats && e.stats.home, a = e.stats && e.stats.away;
       if (!h || !a || h.wonCorners == null || a.wonCorners == null) continue;
       const H = g(e.homeId), A = g(e.awayId);
-      if (e.cards) { L.cards += e.cards.home + e.cards.away; L.cardsN++; }
+      if (e.cards) {
+        L.cards += e.cards.home + e.cards.away; L.cardsN++;
+        H.kF += e.cards.home; H.kA += e.cards.away; H.kN++; A.kF += e.cards.away; A.kA += e.cards.home; A.kN++;
+      }
       H.n++; A.n++; L.n++;
       H.cF += h.wonCorners; H.cA += a.wonCorners; A.cF += a.wonCorners; A.cA += h.wonCorners;
       H.sF += h.totalShots || 0; H.sA += a.totalShots || 0; A.sF += a.totalShots || 0; A.sA += h.totalShots || 0;
@@ -51,8 +55,8 @@
   }
 
   // Esperado de un conteo para el local: mezcla su "a favor" con el "en contra" del rival, encogido al promedio.
-  function expCount(hF, hN, aA, aN, avg) {
-    const f = (hF + K * avg) / (hN + K), a = (aA + K * avg) / (aN + K);
+  function expCount(hF, hN, aA, aN, avg, k = K) {
+    const f = (hF + k * avg) / (hN + k), a = (aA + k * avg) / (aN + k);
     return Math.sqrt(f * a); // media geométrica: ataque de uno contra defensa del otro
   }
 
@@ -63,7 +67,7 @@
     if (!h || !a || h.n < 2 || a.n < 2) return out;
     const add = (id, group, label, p, est = true) => { if (p > 0.02 && p < 0.98) out.push({ id, group, label, p, fair: 1 / p, est }); };
     // Córners
-    const cH = expCount(h.cF, h.n, a.cA, a.n, L.corners) * HOME, cA = expCount(a.cF, a.n, h.cA, h.n, L.corners) * AWAY, cT = cH + cA;
+    const cH = expCount(h.cF, h.n, a.cA, a.n, L.corners, K_CORNERS) * HOME, cA = expCount(a.cF, a.n, h.cA, h.n, L.corners, K_CORNERS) * AWAY, cT = cH + cA;
     for (const line of [7.5, 8.5, 9.5, 10.5, 11.5]) {
       const p = overProb(cT, DISP.corners, line);
       add(`C>${line}`, 'Córners', `Más de ${line} córners`, p); add(`C<${line}`, 'Córners', `Menos de ${line} córners`, 1 - p);
@@ -74,10 +78,13 @@
     const tH = expCount(h.tF, h.n, a.tA, a.n, L.sot) * HOME, tA = expCount(a.tF, a.n, h.tA, h.n, L.sot) * AWAY;
     for (const line of [6.5, 7.5, 8.5, 9.5]) { const p = overProb(tH + tA, DISP.sot, line); add(`T>${line}`, 'Remates a puerta', `Más de ${line} remates a puerta`, p); add(`T<${line}`, 'Remates a puerta', `Menos de ${line} remates a puerta`, 1 - p); }
     for (const [side, m, nm] of [['H', tH, homeName], ['A', tA, awayName]]) for (const line of [2.5, 3.5, 4.5]) add(`T${side}>${line}`, 'Remates a puerta', `${nm} más de ${line} a puerta`, overProb(m, DISP.sot, line));
-    // Tarjetas: promedio de la liga ajustado por las faltas de ambos equipos
+    // Tarjetas: promedio por equipo (las que recibe y las que provoca). Sin ese dato: promedio de la liga ajustado por faltas.
     const base = CARDS_AVG[lg] || (L.cards && L.cardsN >= 20 ? L.cards : 4.4);
     const foulF = L.fouls ? ((h.fF + K * L.fouls) / (h.n + K) + (a.fF + K * L.fouls) / (a.n + K)) / (2 * L.fouls) : 1;
-    const kT = base * Math.min(1.3, Math.max(0.75, foulF));
+    const lk = L.cards && L.cardsN >= 20 ? L.cards / 2 : null;
+    const kT = lk && h.kN >= 4 && a.kN >= 4
+      ? expCount(h.kF, h.kN, a.kA, a.kN, lk, K_CARDS) + expCount(a.kF, a.kN, h.kA, h.kN, lk, K_CARDS)
+      : base * Math.min(1.3, Math.max(0.75, foulF));
     for (const line of [2.5, 3.5, 4.5, 5.5]) { const p = overProb(kT, DISP.cards, line); add(`K>${line}`, 'Tarjetas', `Más de ${line} tarjetas`, p); add(`K<${line}`, 'Tarjetas', `Menos de ${line} tarjetas`, 1 - p); }
     out.expected = { corners: cT, shots: sH + sA, sot: tH + tA, cards: kT };
     return out;
@@ -132,7 +139,7 @@
     }
     return out;
   }
-  const CK = lg => 'radar.propcheck.' + lg, CK_TTL = 3 * 864e5;
+  const CK = lg => 'radar.propcheck2.' + lg, CK_TTL = 3 * 864e5;
   function cachedCheck(lg) { try { const v = JSON.parse(localStorage.getItem(CK(lg))); return v && Date.now() - v.at < CK_TTL ? v.res : null; } catch (e) { return null; } }
   const running = new Map();
   function selfCheck(lg, days = 150) {

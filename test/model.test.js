@@ -26,12 +26,13 @@ t('equipo fuerte en casa es favorito', () => {
   assert(p1 > 0.55 && p2 < 0.2, `${p1} ${p2}`);
   assert(r.markets.every(m => m.worst <= m.p + 1e-9));
 });
-t('mezcla con mercado mueve 1X2 a la mitad', () => {
+t('mezcla con mercado mueve 1X2 según MARKET_WEIGHT', () => {
   const inp = { avg: 1.4, home: { team: { gp: 15, gf: 21, ga: 21 }, form: 1 }, away: { team: { gp: 15, gf: 21, ga: 21 }, form: 1 } };
   const solo = M.analyze(inp, null, { home: 'A', away: 'B' });
   const mix = M.analyze(inp, { odds1: 1.5, oddsX: 4.2, odds2: 6.5 }, { home: 'A', away: 'B' });
   const s1 = solo.markets[0].p, m1 = mix.markets[0].p, k1 = mix.market.probs[0];
-  assert(Math.abs(m1 - (s1 + k1) / 2) < 0.02, `${s1} ${m1} ${k1}`);
+  const w = M.CFG.MARKET_WEIGHT;
+  assert(Math.abs(m1 - ((1 - w) * s1 + w * k1)) < 0.02, `${s1} ${m1} ${k1}`);
 });
 t('veredicto', () => {
   const mk = { p: 0.8, worst: 0.74 };
@@ -368,7 +369,8 @@ t('NBA: racha, puntos y proyección; mezcla con la casa; sin hándicap -10+', ()
   const pr = NB.project(h, a, {});
   assert(pr.margin > 10 && pr.pHome > 0.8, JSON.stringify(pr));
   const pm = NB.project(h, a, { spread: -4, total: 220 });
-  assert(Math.abs(pm.margin - (pr.margin + 4) / 2) < 1e-9 && Math.abs(pm.total - (pr.total + 220) / 2) < 1e-9);
+  assert(Math.abs(pm.margin - 4) < 1e-9 && Math.abs(pm.total - 220) < 1e-9, 'con línea manda la casa');
+  assert(Math.abs(pm.mModel - pr.margin) < 1e-9, 'los promedios quedan como contexto');
   assert(Math.abs(NB.phi(0) - 0.5) < 1e-6 && Math.abs(NB.phi(1) - 0.8413) < 1e-3);
   const ev = { homeName: 'Boston Celtics', awayName: 'Washington Wizards', homeAbbr: 'BOS', awayAbbr: 'WSH',
     odds: { ml: { home: -450, away: 350 }, total: { line: 217.5 }, spread: { home: null }, details: 'BOS -22.5' } };
@@ -413,6 +415,43 @@ t('NBA jugadores: box score, promedios, bajas y líneas alcanzables', () => {
   const les = pl.find(x => x.name === 'Lesionado');
   assert(les && les.out && !les.legs.length && les.missedLast);
   assert(NB.pAtLeast(27, 20, 2.2) > 0.8 && NB.pAtLeast(27, 35, 2.2) < 0.2);
+});
+
+t('Jugadores: lo reciente pesa más, minutos mandan y colas calibradas', () => {
+  const NB = require('../nba.js'), NF = require('../nfl.js');
+  const rows = Array.from({ length: 12 }, () => ({ min: 30, pts: 15 }));
+  assert(Math.abs(NB.expStat(rows, 'pts') - 15) < 1e-9);
+  const menos = [...rows, ...Array.from({ length: 3 }, () => ({ min: 20, pts: 10 }))];
+  const e = NB.expStat(menos, 'pts'); assert(e < 15 && e > 10, 'menos minutos bajan el esperado ' + e);
+  assert.strictEqual(NB.expStat([], 'pts'), 0);
+  // yardas: más línea = menos probabilidad; con 50 de promedio, 50+ queda abajo de la mitad (distribución asimétrica)
+  const ps = [20, 30, 40, 50, 60, 90].map(L => NF.pYds('recYds', 50, L));
+  assert(ps.every((p, i) => p > 0 && p < 1 && (!i || p < ps[i - 1])), ps.join());
+  assert(ps[3] < 0.5);
+  assert(NF.expStat([{ td: 1 }, { td: 1 }, { td: 1 }], 'td') < 0.7);
+});
+
+t('Fútbol: la casa pesa 90%, cuenta su línea de goles y sin momios no exagera', () => {
+  const M = require('../model.js');
+  const tm = (gf, ga) => ({ gp: 15, gf, ga });
+  const inp = () => ({ avg: 1.4, home: { team: tm(32, 10) }, away: { team: tm(12, 28) } });
+  const n = { home: 'A', away: 'B' }, by = (r, id) => r.markets.find(m => m.id === id).p;
+  const solo = M.analyze(inp(), null, n), b = solo.base;
+  assert(solo.lh < b.lh && solo.la > b.la, 'sin momios se acerca al promedio');
+  const mk = { odds1: 2.6, oddsX: 3.3, odds2: 2.8 };
+  const r = M.analyze(inp(), { ...mk, line: 3.5, over: 1.8, under: 2.0 }, n);
+  assert(Math.abs(by(r, '1') - r.market.target.p1) < 0.03 && Math.abs(r.market.target.p1 - r.market.probs[0]) < 0.06, 'cerca de la casa');
+  const bajo = M.analyze(inp(), { ...mk, line: 1.5, over: 2.0, under: 1.8 }, n);
+  assert(by(r, 'O2.5') > by(bajo, 'O2.5') + 0.2, 'la línea de goles mueve los totales');
+});
+
+t('Tarjetas: promedio por equipo cuando ESPN lo da', () => {
+  const P = require('../props.js');
+  const st = { wonCorners: 5, totalShots: 12, shotsOnTarget: 4, foulsCommitted: 12 };
+  const evs = [];
+  for (let i = 0; i < 12; i++) { evs.push({ homeId: '1', awayId: '2', stats: { home: st, away: st }, cards: { home: 4, away: 4 } }); evs.push({ homeId: '3', awayId: '4', stats: { home: st, away: st }, cards: { home: 1, away: 1 } }); }
+  const A = P.teamAverages(evs), k = (h, a) => P.markets({ homeId: h, awayId: a }, A, 'xx', 'L', 'V').expected.cards;
+  assert(k('1', '2') > 5.5 && k('3', '4') < 4.5, k('1', '2') + ' ' + k('3', '4'));
 });
 
 t('SGP: el momio de selecciones del mismo partido baja con la correlación', () => {
@@ -486,7 +525,7 @@ t('NFL jugadores: box score, líneas X+ de 60–85%, lesionados y momios reales 
   assert(wr && wr.legs.some(l => l.stat === 'rec') && wr.legs.some(l => l.stat === 'recYds'));
   const les = pl.find(x => x.name === 'Lesionado');
   assert(les && les.out && !les.legs.length);
-  assert(NF.pYds('passYds', 260, 200) > 0.75 && NF.pYds('passYds', 260, 300) < 0.35);
+  assert(NF.pYds('passYds', 260, 200) > 0.7 && NF.pYds('passYds', 260, 300) < 0.35);
   assert.strictEqual(NF.parsePropBets(null).size, 0);
 });
 console.log(`\n${n} pruebas OK`);

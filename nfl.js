@@ -4,12 +4,12 @@
 // 3) Con margen = −hándicap y total = línea de la casa (normal), arma hándicap, alternos, totales y puntos por equipo.
 // 4) Jugadores: últimos 6 box scores (yardas de pase/carrera/recepción, recepciones, pases completos, TD) + lesionados.
 //    Momio real de props si ESPN lo publica (propBets de sports.core); si no, estimado.
-// Sin backtest todavía (primera versión 25-nov-2026): guía, no modelo validado.
+// Desviaciones y props calibrados el 29-dic-2026 con partidos reales (backtest/RESULTADOS.md).
 (function (root) {
   const CFG = {
-    SD_MARGIN: 13.5,   // desviación del margen final en NFL (histórica ≈ 13–14)
-    SD_TOTAL: 13.5,    // desviación del total de puntos
-    SD_TEAM: 9.5,      // desviación de los puntos de un equipo
+    SD_MARGIN: 12.5,   // desviación real del margen vs la línea de cierre (12.1 en 359 partidos)
+    SD_TOTAL: 13.2,    // desviación real del total vs la línea de cierre
+    SD_TEAM: 9.1,      // desviación de los puntos de un equipo
     DEFAULT_TOTAL: 44, // promedio de la liga si la casa no publica total
     MAX_SPREAD: 9.5,   // lección T1: hándicaps de -10 o más fallan por 1–2 puntos
     ALT_TOTAL: [7, 10],   // a ±7 ≈ 70% y ±10 ≈ 77% (líneas .5: sin empate)
@@ -129,16 +129,18 @@
 
   // ---------- Jugadores ----------
   const PCFG = {
-    GAMES: 6, MIN_GP: 3, MIN_P: 0.60, MAX_P: 0.85,
-    // Yardas: normal con desviación = max(piso, cv × media). Conteos: binomial negativa / Poisson.
-    YDS: { passYds: { cv: 0.28, floor: 45 }, rushYds: { cv: 0.5, floor: 15 }, recYds: { cv: 0.55, floor: 14 } },
+    GAMES: 14, MIN_GP: 3, HL: 8, MIN_P: 0.60, MAX_P: 0.85,
+    // Yardas: desviación = max(piso, cv × media). Tierra y recepción son asimétricas (muchos juegos cortos y pocos
+    // enormes): se calculan sobre la raíz (skew). Antes (cv 0.5 y 0.55, simétrica) decía 75% y pasaba 61–64%.
+    YDS: { passYds: { cv: 0.36, floor: 70 }, rushYds: { cv: 0.65, floor: 18, skew: true }, recYds: { cv: 0.75, floor: 18, skew: true } },
+    TD_BASE: 0.3, TD_W: 0.5, // TD: mitad su promedio, mitad base (el promedio solo decía 64% y pasaba 40–50%)
     MIN_VOL: { passYds: 150, rushYds: 25, recYds: 20, rec: 2, cmp: 12 }, // promedio mínimo para mostrar al jugador en ese mercado
     LINES: {
       passYds: [150, 175, 200, 225, 250, 275, 300], rushYds: [25, 40, 50, 60, 75, 90, 100], recYds: [20, 30, 40, 50, 60, 75, 90, 100],
       rec: [2, 3, 4, 5, 6, 7, 8], cmp: [12, 15, 18, 20, 22, 25], passTd: [1, 2, 3], td: [1],
     },
     LABEL: { passYds: 'yardas de pase', rushYds: 'yardas por tierra', recYds: 'yardas por recepción', rec: 'recepciones', cmp: 'pases completos', passTd: 'TD de pase', td: 'TD (anota en cualquier momento)' },
-    DISP: { rec: 1.25, cmp: 1.3 },
+    DISP: { rec: 1.5, cmp: 2.1 },
   };
   const lgam = x => {
     const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
@@ -155,7 +157,19 @@
     return Math.max(0, Math.min(1, 1 - cdf));
   }
   // Yardas "X+" = más de X − 0.5 (las yardas son enteras).
-  function pYds(k, mu, line) { const c = PCFG.YDS[k]; return phi((mu - (line - 0.5)) / Math.max(c.floor, c.cv * mu)); }
+  function pYds(k, mu, line) {
+    const c = PCFG.YDS[k], L = line - 0.5, sd = Math.max(c.floor, c.cv * mu);
+    if (!c.skew) return phi((mu - L) / sd);
+    const m = Math.max(mu, 1), g = Math.sqrt(Math.max(0.5, m - sd * sd / (4 * m)));
+    return phi((g - Math.sqrt(L)) / (sd / (2 * Math.sqrt(m))));
+  }
+  // Promedio con peso a lo reciente (cada HL partidos atrás pesa la mitad); los TD se acercan a la base.
+  function expStat(rows, k) {
+    let w = 0, x = 0;
+    for (let i = rows.length - 1, j = 0; i >= 0; i--, j++) { const q = Math.pow(0.5, j / PCFG.HL); w += q; x += q * (rows[i][k] || 0); }
+    const m = w ? x / w : 0;
+    return k === 'td' ? PCFG.TD_W * m + (1 - PCFG.TD_W) * PCFG.TD_BASE : m;
+  }
 
   // Box score NFL de ESPN → [{ id, name, team, passYds, cmp, passTd, rushYds, rushTd, rec, recYds, recTd }]
   function parseBox(summary) {
@@ -208,19 +222,13 @@
       if (p.rows.length < PCFG.MIN_GP) continue;
       const st = injuries.get(p.id) || injuries.get(p.name) || '';
       const isOut = /^(out|injured reserve|ir|doubtful)$/i.test(st);
-      const recent = p.rows.slice(-3), older = p.rows.slice(0, -3);
-      const mean = k => {
-        const a = recent.reduce((s, r) => s + (r[k] || 0), 0) / recent.length;
-        if (!older.length) return a;
-        return 0.6 * a + 0.4 * older.reduce((s, r) => s + (r[k] || 0), 0) / older.length;
-      };
       const pl = { id: p.id, name: p.name, gp: p.rows.length, of: games.length, status: st, out: isOut, missedLast: p.last < lastGame, avg: {}, legs: [] };
       const add = (stat, line, pr) => {
         if (pr < PCFG.MIN_P || pr > PCFG.MAX_P) return;
         const odd = real.get(`${p.id}|${stat}|${line}`) || null;
         pl.legs.push({ stat, line, p: pr, odd, label: `${p.name} ${line}+ ${PCFG.LABEL[stat]}` });
       };
-      for (const k of ['passYds', 'rushYds', 'recYds', 'rec', 'cmp', 'passTd', 'td']) pl.avg[k] = mean(k);
+      for (const k of ['passYds', 'rushYds', 'recYds', 'rec', 'cmp', 'passTd', 'td']) pl.avg[k] = expStat(p.rows, k);
       if (!isOut) {
         for (const k of ['passYds', 'rushYds', 'recYds']) if (pl.avg[k] >= PCFG.MIN_VOL[k]) for (const L of PCFG.LINES[k]) add(k, L, pYds(k, pl.avg[k], L));
         for (const k of ['rec', 'cmp']) if (pl.avg[k] >= PCFG.MIN_VOL[k]) for (const L of PCFG.LINES[k]) add(k, L, pAtLeast(pl.avg[k], L, PCFG.DISP[k]));
@@ -292,7 +300,7 @@
     return new Map();
   }
 
-  const api = { CFG, PCFG, phi, invPhi, amToDec, homeSpreadOf, mergeOdds, project, pHomeBy, pOver, legs, pAtLeast, pYds, parseBox, parseInjuries, playerLines, parsePropBets, playerProps };
+  const api = { CFG, PCFG, phi, invPhi, amToDec, homeSpreadOf, mergeOdds, project, pHomeBy, pOver, legs, pAtLeast, pYds, expStat, parseBox, parseInjuries, playerLines, parsePropBets, playerProps };
   root.RadarNFL = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

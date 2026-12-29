@@ -12,7 +12,9 @@
     FORM_CLAMP: [0.88, 1.12],
     RHO: -0.08,          // Dixon-Coles
     MAX_GOALS: 10,
-    MARKET_WEIGHT: 0.5,  // 50% modelo + 50% casa sin margen
+    MARKET_WEIGHT: 0.9,  // 90% casa sin margen + 10% modelo (3,000 partidos con cierre, 29-dic-2026: 0.5 → 0.9 baja el error en todos los mercados)
+    NO_MARKET_EXP: 0.7,      // sin momios y solo con tabla: goles esperados más cerca del promedio (decía 84%, pasaba 79%)
+    NO_MARKET_EXP_ADJ: 0.85, // sin momios pero con ajuste por rival
     RANGE: 0.15,         // λ ±15% para el peor caso
     DOBLETE_PROB: 0.70,
     MIN_ODD: 1.30,
@@ -268,6 +270,7 @@
       const p1 = sumWhere(m, (h, a) => h > a), px = sumWhere(m, (h, a) => h === a), p2 = 1 - p1 - px;
       let e = (p1 - target.p1) ** 2 + (px - target.px) ** 2 + (p2 - target.p2) ** 2;
       if (target.pOver25 != null) e += (sumWhere(m, (h, a) => h + a >= 3) - target.pOver25) ** 2;
+      else if (target.pOverL != null) e += (sumWhere(m, (h, a) => h + a > target.line) - target.pOverL) ** 2;
       return e;
     };
     // búsqueda gruesa y luego fina alrededor del inicio
@@ -284,7 +287,7 @@
   }
 
   // ---- Análisis completo ----
-  // market: {odds1, oddsX, odds2 (decimales), over25, under25} opcional
+  // market: {odds1, oddsX, odds2 (decimales), over25, under25, line, over, under} opcional; line = total de la casa si no es 2.5
   function analyze(inp, market, names) {
     const base = expectedGoals(inp);
     let lh = base.lh, la = base.la, mkt = null;
@@ -302,10 +305,20 @@
         const ou = noVig([market.over25, market.under25]);
         target.pOver25 = (1 - w) * sumWhere(mModel, (h, a) => h + a >= 3) + w * ou.probs[0];
         mkt = { ou: ou.probs, ouMargin: ou.margin };
+      } else if (market.over && market.under && Math.abs(market.line % 1) === 0.5) {
+        // La casa publica otra línea (1.5, 3.5…): también dice cuántos goles espera.
+        const ou = noVig([market.over, market.under]);
+        target.line = market.line;
+        target.pOverL = (1 - w) * sumWhere(mModel, (h, a) => h + a > market.line) + w * ou.probs[0];
+        mkt = { ou: ou.probs, ouMargin: ou.margin, line: market.line };
       }
       const fit = fitLambdas(target, { lh, la });
       lh = fit.lh; la = fit.la;
       mkt = Object.assign(mkt || {}, { probs: nv.probs, margin: nv.margin, target });
+    } else if (inp.avg) {
+      const e = inp.home.adj && inp.away.adj ? CFG.NO_MARKET_EXP_ADJ : CFG.NO_MARKET_EXP;
+      const bH = inp.avg * CFG.HFA_HOME, bA = inp.avg * CFG.HFA_AWAY;
+      lh = clampL(bH * Math.pow(lh / bH, e)); la = clampL(bA * Math.pow(la / bA, e));
     }
     const m = scoreMatrix(lh, la);
     const r = CFG.RANGE;
@@ -315,7 +328,8 @@
       const p = sumWhere(m, d.fn);
       let worst = Math.min(...worstMs.map(wm => sumWhere(wm, d.fn)));
       let q = p;
-      if (d.id === 'BTTS' || d.id === 'NBTTS') {
+      // Con total y 1X2 de la casa los goles esperados ya vienen calibrados: acercar al promedio empeora (3,000 partidos).
+      if ((d.id === 'BTTS' || d.id === 'NBTTS') && !(mkt && mkt.ou)) {
         const adj = x => d.id === 'BTTS' ? bttsAdjust(x) : 1 - bttsAdjust(1 - x);
         q = adj(p); worst = Math.min(q, adj(worst));
       }
